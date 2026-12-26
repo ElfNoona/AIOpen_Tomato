@@ -17,7 +17,7 @@
     "db:migrate": "npm run db:migrate -w @tomato/api",
     "sim": "npx tsx scripts/simulate.ts",
     "eval": "npx tsx scripts/verify-eval.ts",
-    "typecheck": "npm run typecheck -w @tomato/shared"
+    "typecheck": "npm run typecheck -w @tomato/shared && npm run typecheck -w @tomato/api"
   },
   "devDependencies": {
     "@types/node": "^22.13.0",

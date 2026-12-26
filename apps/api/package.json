@@ -10,7 +10,9 @@
     "start": "node dist/server.js",
     "worker": "node dist/worker.js",
     "db:migrate": "tsx src/db/migrate.ts",
-    "test": "vitest run"
+    "test:unit": "vitest run --reporter=verbose tests/shared.test.ts tests/crypto.test.ts tests/stateMachine.test.ts tests/middleware.test.ts",
+    "test:integration": "vitest run --no-file-parallelism --reporter=verbose tests/authAndEval.test.ts tests/orders.test.ts tests/webhook.test.ts",
+    "test": "npm run test:unit && npm run test:integration"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",

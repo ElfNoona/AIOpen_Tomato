@@ -147,7 +147,10 @@ export async function verifyAndProcessPaymentWebhook(
         `UPDATE orders
          SET payment_status = 'PAID',
              paid_at = COALESCE(paid_at, NOW()),
-             payment_event_id = COALESCE(payment_event_id, $2),
+             payment_event_id = CASE
+               WHEN payment_status = 'PAID' AND payment_event_id IS NOT NULL THEN payment_event_id
+               ELSE $2
+             END,
              updated_at = NOW()
          WHERE id = $1`,
         [orderId, event.id],
