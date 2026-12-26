@@ -1,0 +1,31 @@
+{
+  "name": "tomato-live",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tomato Live — Order Dispatch, Live Rider Tracking & Food Rescue Backend (India AI Open Round 2)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:shared": "npm run build -w @tomato/shared",
+    "build": "npm run build:shared && npm run build -w @tomato/api && npm run build -w @tomato/web",
+    "dev": "npm run build:shared && npm run dev -w @tomato/api",
+    "dev:api": "npm run build:shared && npm run dev -w @tomato/api",
+    "dev:web": "npm run build:shared && npm run dev -w @tomato/web",
+    "test": "npm run test -w @tomato/api",
+    "db:migrate": "npm run db:migrate -w @tomato/api",
+    "sim": "npx tsx scripts/simulate.ts",
+    "eval": "npx tsx scripts/verify-eval.ts",
+    "typecheck": "npm run typecheck -w @tomato/shared"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
+
