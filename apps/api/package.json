@@ -10,8 +10,8 @@
     "start": "node dist/server.js",
     "worker": "node dist/worker.js",
     "db:migrate": "tsx src/db/migrate.ts",
-    "test:unit": "vitest run --reporter=verbose tests/shared.test.ts tests/crypto.test.ts tests/stateMachine.test.ts tests/middleware.test.ts",
-    "test:integration": "vitest run --no-file-parallelism --reporter=verbose tests/authAndEval.test.ts tests/orders.test.ts tests/webhook.test.ts",
+    "test:unit": "vitest run --reporter=verbose tests/shared.test.ts tests/crypto.test.ts tests/stateMachine.test.ts tests/middleware.test.ts tests/supportUnit.test.ts",
+    "test:integration": "vitest run --no-file-parallelism --reporter=verbose tests/authAndEval.test.ts tests/orders.test.ts tests/webhook.test.ts tests/locationAndOffers.test.ts tests/dispatchRace.test.ts tests/trackingAndDocs.test.ts tests/supportAuthAndFallback.test.ts",
     "test": "npm run test:unit && npm run test:integration"
   },
   "dependencies": {

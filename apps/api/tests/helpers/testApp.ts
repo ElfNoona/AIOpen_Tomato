@@ -51,11 +51,21 @@ export class CleanupTracker {
       await pool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [userList]);
     }
 
-    if (riderList.length > 0) {
+    if (riderList.length > 0 || orderList.length > 0) {
       const pipeline = redis.pipeline();
-      pipeline.zrem(RIDER_GEO_KEY, ...riderList);
-      for (const rId of riderList) {
-        pipeline.del(riderAliveKey(rId), riderOrdersKey(rId));
+      if (riderList.length > 0) {
+        pipeline.zrem(RIDER_GEO_KEY, ...riderList);
+        for (const rId of riderList) {
+          pipeline.del(
+            riderAliveKey(rId),
+            riderOrdersKey(rId),
+            `rider:loc:${rId}`,
+            `rider:rescue:${rId}`,
+          );
+        }
+      }
+      for (const oId of orderList) {
+        pipeline.del(`order:meta:${oId}`);
       }
       await pipeline.exec();
     }

@@ -28,6 +28,7 @@ export type RescueOutcome = (typeof RESCUE_OUTCOMES)[number];
 
 export const DELAY_CLASSIFICATIONS = [
   'NO_DELAY',
+  'PAYMENT_PENDING',
   'WAITING_FOR_RIDER',
   'KITCHEN_PREP_DELAY',
   'TRAFFIC_OR_DISTANCE',

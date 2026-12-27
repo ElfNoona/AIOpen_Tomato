@@ -46,6 +46,7 @@ async function bootstrap(): Promise<void> {
 
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
+      server.closeAllConnections?.();
     });
     await Promise.allSettled([closeDispatchWorker(), closeDispatchQueue()]);
     await Promise.allSettled([closeRedisConnections(), closeDb()]);

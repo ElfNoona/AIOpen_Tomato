@@ -80,10 +80,18 @@ export async function processDispatchOrder(
   // Filter strictly to riders with an active 60s alive key via pipelined MGET
   const aliveValues = await redis.mget(...geoRaw.map(riderAliveKey));
   const onlineRiderIds: string[] = [];
+  const staleOfflineIds: string[] = [];
   for (let i = 0; i < geoRaw.length; i += 1) {
     if (aliveValues[i] === '1') {
       onlineRiderIds.push(geoRaw[i]!);
+    } else {
+      staleOfflineIds.push(geoRaw[i]!);
     }
+  }
+
+  // Lazily evict riders whose 60s alive TTL expired so riders:geo stays compact
+  if (staleOfflineIds.length > 0) {
+    await redis.zrem(RIDER_GEO_KEY, ...staleOfflineIds);
   }
 
   if (onlineRiderIds.length === 0) {

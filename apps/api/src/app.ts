@@ -1,7 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import cors from 'cors';
-import express, { type Express } from 'express';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import pinoHttp from 'pino-http';
+import swaggerUi from 'swagger-ui-express';
+import YAML from 'yaml';
 import { checkDbHealth } from './config/db';
 import { env } from './config/env';
 import { checkRedisHealth } from './config/redis';
@@ -11,7 +15,22 @@ import { evalRouter } from './modules/eval/eval.routes';
 import { ordersRouter } from './modules/orders/orders.routes';
 import { demoRouter, paymentsRouter } from './modules/payments/payments.routes';
 import { ridersRouter } from './modules/riders/riders.routes';
+import { supportRouter } from './modules/support/support.routes';
+import { trackingRouter } from './modules/tracking/tracking.routes';
 import { logger, redactUrlSecrets } from './utils/logger';
+
+function loadOpenApiSpec(): Record<string, unknown> {
+  const candidates = [
+    path.join(__dirname, 'docs', 'openapi.yaml'),
+    path.resolve(process.cwd(), 'src', 'docs', 'openapi.yaml'),
+  ];
+  for (const filePath of candidates) {
+    if (fs.existsSync(filePath)) {
+      return YAML.parse(fs.readFileSync(filePath, 'utf8')) as Record<string, unknown>;
+    }
+  }
+  return { openapi: '3.0.3', info: { title: 'Tomato Live API', version: '1.0.0' }, paths: {} };
+}
 
 export function createApp(): Express {
   const app = express();
@@ -75,11 +94,29 @@ export function createApp(): Express {
 
   app.use(express.json({ limit: '1mb' }));
 
+  const openApiSpec = loadOpenApiSpec();
+  app.get('/docs/openapi.json', (_req, res) => {
+    res.status(200).json(openApiSpec);
+  });
+  app.use(
+    '/docs',
+    (_req: Request, res: Response, next: NextFunction) => {
+      res.removeHeader('Content-Security-Policy');
+      next();
+    },
+    swaggerUi.serve,
+    swaggerUi.setup(openApiSpec, {
+      customSiteTitle: 'Tomato Live API Docs',
+    }),
+  );
+
   app.use('/api/auth', authRouter);
   app.use('/api/eval', evalRouter);
   app.use('/api/demo', demoRouter);
+  app.use('/api/orders', trackingRouter);
   app.use('/api/orders', ordersRouter);
   app.use('/api/riders', ridersRouter);
+  app.use('/api/support', supportRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

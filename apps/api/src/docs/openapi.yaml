@@ -1,0 +1,484 @@
+openapi: 3.0.3
+info:
+  title: Tomato Live API
+  version: 1.0.0
+  description: >
+    City-scale food delivery order dispatch, high-frequency rider tracking, SSE realtime
+    streaming, payment webhook verification, AI order support, and Food Rescue API.
+servers:
+  - url: /
+    description: Current deployment host
+tags:
+  - name: Health
+  - name: Auth
+  - name: Eval & Demo
+  - name: Orders
+  - name: Payments
+  - name: Riders & Dispatch
+  - name: Tracking (SSE)
+  - name: AI Support
+  - name: Food Rescue (Phase 7)
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+            message:
+              type: string
+            details: {}
+    Coordinates:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          example: 12.9716
+        lng:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          example: 77.5946
+    OrderItem:
+      type: object
+      properties:
+        name:
+          type: string
+          example: Paneer Tikka Roll
+        quantity:
+          type: integer
+          minimum: 1
+          example: 2
+        price:
+          type: number
+          minimum: 0
+          example: 150
+        perishable:
+          type: boolean
+          default: false
+    Order:
+      type: object
+      required: [id, status, total]
+      properties:
+        id:
+          type: string
+          format: uuid
+        customer_id:
+          type: string
+          format: uuid
+        restaurant_id:
+          type: string
+          format: uuid
+        assigned_rider_id:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          type: string
+          enum: [PLACED, ACCEPTED, READY, PICKED_UP, DELIVERED, CANCELLED]
+        total:
+          type: number
+          example: 300
+        dietary_type:
+          type: string
+          enum: [VEG, NON_VEG]
+        dropoff:
+          $ref: '#/components/schemas/Coordinates'
+        payment_status:
+          type: string
+          enum: [PENDING, PAID, REFUNDED, FAILED]
+        cancellation_fee_applied:
+          type: boolean
+        payment_refund_required:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Service health check (Postgres + Redis)
+      responses:
+        '200':
+          description: Healthy
+        '503':
+          description: Degraded
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a customer, restaurant, rider, or admin user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, name, role]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 6 }
+                name: { type: string }
+                role: { type: string, enum: [customer, restaurant, rider, admin] }
+                lat: { type: number }
+                lng: { type: number }
+                capacity: { type: integer, minimum: 1, maximum: 10 }
+      responses:
+        '201':
+          description: Registered with JWT token
+        '409':
+          description: Email already registered
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate user and obtain JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: Authenticated
+        '401':
+          description: Invalid credentials
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Get current authenticated actor profile
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200':
+          description: User profile
+  /api/eval/actors:
+    post:
+      tags: [Eval & Demo]
+      summary: Seed riders, restaurants, and customers (requires ENABLE_EVAL_HOOKS=true)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [riders, restaurants, customers, near]
+              properties:
+                riders: { type: integer, minimum: 0 }
+                restaurants: { type: integer, minimum: 0 }
+                customers: { type: integer, minimum: 0 }
+                near: { $ref: '#/components/schemas/Coordinates' }
+                rider_capacity: { type: integer, default: 2 }
+      responses:
+        '201':
+          description: Actors created and riders brought online in Redis GEO
+  /api/demo/orders/{id}/pay:
+    post:
+      tags: [Eval & Demo]
+      summary: Server-signed demo payment trigger (requires ENABLE_EVAL_HOOKS=true)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Payment webhook processed
+  /api/orders:
+    get:
+      tags: [Orders]
+      summary: List role-scoped orders
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string, enum: [PLACED, ACCEPTED, READY, PICKED_UP, DELIVERED, CANCELLED] }
+      responses:
+        '200':
+          description: Orders list
+    post:
+      tags: [Orders]
+      summary: Idempotently create a new order
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [restaurant_id, items, dropoff]
+              properties:
+                restaurant_id: { type: string, format: uuid }
+                items:
+                  type: array
+                  items: { $ref: '#/components/schemas/OrderItem' }
+                total: { type: number }
+                dropoff: { $ref: '#/components/schemas/Coordinates' }
+                dietary_type: { type: string, enum: [VEG, NON_VEG], default: VEG }
+      responses:
+        '201':
+          description: Order created (or idempotently replayed)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '409':
+          description: Idempotency-Key reused with different payload
+  /api/orders/{id}:
+    get:
+      tags: [Orders]
+      summary: Get order details and status history
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Order details
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+  /api/orders/{id}/status:
+    post:
+      tags: [Orders]
+      summary: Transition order status with strict state machine & M6 payment gate
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [ACCEPTED, READY, PICKED_UP, DELIVERED, CANCELLED]
+                reason: { type: string }
+      responses:
+        '200':
+          description: Updated order
+        '402':
+          description: Payment required before PLACED -> ACCEPTED
+        '409':
+          description: Illegal state transition
+  /api/payments/webhook:
+    post:
+      tags: [Payments]
+      summary: Raw-body HMAC-SHA256 payment webhook receiver
+      parameters:
+        - in: header
+          name: X-Signature
+          required: true
+          description: 't=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>'
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, type, data]
+              properties:
+                id: { type: string }
+                type: { type: string, example: payment.succeeded }
+                data:
+                  type: object
+                  required: [order_id]
+                  properties:
+                    order_id: { type: string, format: uuid }
+                    amount: { type: number }
+      responses:
+        '200':
+          description: Webhook verified and processed idempotently
+        '401':
+          description: Invalid signature or stale timestamp replay
+  /api/riders/{id}/location:
+    post:
+      tags: [Riders & Dispatch]
+      summary: Ingest high-frequency (5s) rider GPS ping (zero-DB Redis pipeline + SSE fanout)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng]
+              properties:
+                lat: { type: number }
+                lng: { type: number }
+                heading: { type: number }
+                speed_kmh: { type: number }
+      responses:
+        '200':
+          description: Location ingested and fanned out
+  /api/riders/{id}/offers:
+    get:
+      tags: [Riders & Dispatch]
+      summary: List active PENDING, non-expired dispatch offers for a rider
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Pending offers
+  /api/riders/{id}/offers/{offerId}/accept:
+    post:
+      tags: [Riders & Dispatch]
+      summary: Atomically accept a dispatch offer (enforces capacity & 30s timeout)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: offerId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Offer accepted and rider assigned
+        '409':
+          description: Offer expired, already resolved, or rider at capacity (auto re-dispatches)
+  /api/orders/{id}/track:
+    get:
+      tags: [Tracking (SSE)]
+      summary: Subscribe to live order tracking SSE stream (snapshot + live location/ETA updates)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: token
+          required: false
+          description: Optional JWT fallback for browser EventSource connections
+          schema: { type: string }
+      responses:
+        '200':
+          description: text/event-stream SSE feed
+  /api/support/ask:
+    post:
+      tags: [AI Support]
+      summary: Ask order support question grounded strictly in DB/Redis tools (Gemini + fallback)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                order_id: { type: string, format: uuid }
+                question: { type: string, example: Where is my order and why is it late? }
+      responses:
+        '200':
+          description: Grounded support answer with delay classification and tool trace
+  /api/orders/{id}/rescue:
+    post:
+      tags: [Food Rescue (Phase 7)]
+      summary: List an eligible PICKED_UP non-perishable order on Food Rescue (Phase 7)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '201':
+          description: Food Rescue listing created
+  /api/rescue/nearby:
+    get:
+      tags: [Food Rescue (Phase 7)]
+      summary: Discover nearby active Food Rescue listings within 3 km (Phase 7)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: query
+          name: lat
+          required: true
+          schema: { type: number }
+        - in: query
+          name: lng
+          required: true
+          schema: { type: number }
+        - in: query
+          name: dietary
+          schema: { type: string, enum: [VEG, NON_VEG] }
+      responses:
+        '200':
+          description: Nearby rescue listings
+  /api/rescue/{id}/claim:
+    post:
+      tags: [Food Rescue (Phase 7)]
+      summary: Atomically claim a Food Rescue parcel and reroute the moving rider (Phase 7)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dropoff]
+              properties:
+                dropoff: { $ref: '#/components/schemas/Coordinates' }
+      responses:
+        '200':
+          description: Rescue parcel claimed
+  /api/rescue/stream:
+    get:
+      tags: [Food Rescue (Phase 7)]
+      summary: Subscribe to live Food Rescue listings SSE stream (Phase 7)
+      responses:
+        '200':
+          description: text/event-stream Food Rescue feed
+

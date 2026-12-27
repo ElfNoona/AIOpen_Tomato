@@ -22,6 +22,19 @@ export interface CachedOrderMeta {
   order_id: string;
   status: OrderStatus;
   dropoff: { lat: number; lng: number };
+  pickup?: { lat: number; lng: number };
+}
+
+export function resolveOrderTrackingTarget(params: {
+  status: OrderStatus;
+  dropoff: { lat: number; lng: number };
+  effectiveDropoff?: { lat: number; lng: number } | null;
+  pickup?: { lat: number; lng: number } | null;
+}): { lat: number; lng: number } {
+  if (params.status === 'READY' && params.pickup) {
+    return params.pickup;
+  }
+  return params.effectiveDropoff ?? params.dropoff;
 }
 
 export interface StoredRiderLocation {
@@ -218,14 +231,21 @@ export async function ingestRiderLocation(
   for (const orderId of activeOrderIds) {
     const meta = metaMap.get(orderId);
     const dropoff = meta?.dropoff ?? null;
-    const distanceMeters = dropoff
-      ? Math.round(haversineDistanceMeters({ lat: input.lat, lng: input.lng }, dropoff))
+    const target = meta
+      ? resolveOrderTrackingTarget({
+          status: meta.status,
+          dropoff: meta.dropoff,
+          pickup: meta.pickup,
+        })
       : null;
-    const etaSeconds = dropoff
-      ? estimateEtaSeconds({ lat: input.lat, lng: input.lng }, dropoff, speedKmh)
+    const distanceMeters = target
+      ? Math.round(haversineDistanceMeters({ lat: input.lat, lng: input.lng }, target))
       : null;
-    const etaMinutes = dropoff
-      ? estimateEtaMinutes({ lat: input.lat, lng: input.lng }, dropoff, speedKmh)
+    const etaSeconds = target
+      ? estimateEtaSeconds({ lat: input.lat, lng: input.lng }, target, speedKmh)
+      : null;
+    const etaMinutes = target
+      ? estimateEtaMinutes({ lat: input.lat, lng: input.lng }, target, speedKmh)
       : null;
 
     const event: OrderTrackEvent = {
