@@ -100,13 +100,17 @@ export async function reconcileRiderRedisState(): Promise<{
     dropoff_lng: number;
     effective_dropoff_lat: number | null;
     effective_dropoff_lng: number | null;
+    rest_lat: number;
+    rest_lng: number;
   }>(
-    `SELECT id, assigned_rider_id, status, dropoff_lat, dropoff_lng,
-            effective_dropoff_lat, effective_dropoff_lng
-     FROM orders
-     WHERE assigned_rider_id IS NOT NULL
-       AND status IN ('READY', 'PICKED_UP')
-       AND (rescue_outcome IS NULL OR rescue_outcome != 'EXPIRED_WRITEOFF')`,
+    `SELECT o.id, o.assigned_rider_id, o.status, o.dropoff_lat, o.dropoff_lng,
+            o.effective_dropoff_lat, o.effective_dropoff_lng,
+            r.lat AS rest_lat, r.lng AS rest_lng
+     FROM orders o
+     JOIN restaurants r ON r.id = o.restaurant_id
+     WHERE o.assigned_rider_id IS NOT NULL
+       AND o.status IN ('READY', 'PICKED_UP')
+       AND (o.rescue_outcome IS NULL OR o.rescue_outcome != 'EXPIRED_WRITEOFF')`,
   );
 
   const activeRescues = await query<{
@@ -134,6 +138,10 @@ export async function reconcileRiderRedisState(): Promise<{
       dropoff: {
         lat: row.effective_dropoff_lat ?? row.dropoff_lat,
         lng: row.effective_dropoff_lng ?? row.dropoff_lng,
+      },
+      pickup: {
+        lat: row.rest_lat,
+        lng: row.rest_lng,
       },
     };
     pipeline.sadd(riderOrdersKey(row.assigned_rider_id), row.id);

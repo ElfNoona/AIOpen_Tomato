@@ -314,6 +314,13 @@ describe('Phase 4 Integration — Rider Locations & Async Dispatch Offers', () =
       .set('Authorization', `Bearer ${rider2.token}`);
     expect(r2AfterAccept.body.offers).toHaveLength(0);
 
+    // Verify order:meta:<orderId> tracks READY (with pickup) right after accept
+    const metaReadyRaw = await redis.get(`order:meta:${readyOrder.id}`);
+    expect(metaReadyRaw).toBeTruthy();
+    const metaReady = JSON.parse(metaReadyRaw!) as { status: string; pickup?: unknown };
+    expect(metaReady.status).toBe('READY');
+    expect(metaReady.pickup).toBeTruthy();
+
     // Invoking processDispatchOrder again for already-assigned order is a safe no-op
     const dupDispatch = await processDispatchOrder({ orderId: readyOrder.id, attempt: 99 });
     expect(dupDispatch.action).toBe('SKIPPED');
@@ -328,6 +335,20 @@ describe('Phase 4 Integration — Rider Locations & Async Dispatch Offers', () =
     );
     expect(ord2Row.rows[0]?.status).toBe('READY');
     expect(ord2Row.rows[0]?.assigned_rider_id).toBeNull();
+
+    // Transition readyOrder READY -> PICKED_UP -> DELIVERED and verify order:meta refresh + cleanup
+    await request(testApp)
+      .post(`/api/orders/${readyOrder.id}/status`)
+      .set('Authorization', `Bearer ${rider2.token}`)
+      .send({ status: 'PICKED_UP' });
+    const metaPickedRaw = await redis.get(`order:meta:${readyOrder.id}`);
+    expect(JSON.parse(metaPickedRaw!).status).toBe('PICKED_UP');
+
+    await request(testApp)
+      .post(`/api/orders/${readyOrder.id}/status`)
+      .set('Authorization', `Bearer ${rider2.token}`)
+      .send({ status: 'DELIVERED' });
+    expect(await redis.get(`order:meta:${readyOrder.id}`)).toBeNull();
   });
 });
 

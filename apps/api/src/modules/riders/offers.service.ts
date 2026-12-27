@@ -85,9 +85,18 @@ export async function acceptOffer(
   riderId: string,
   offerId: string,
 ): Promise<AcceptOfferResult> {
-  // Non-locking lookup to obtain order_id and enforce ownership before acquiring fixed lock order
-  const lookup = await query<{ order_id: string; rider_id: string }>(
-    'SELECT order_id, rider_id FROM offers WHERE id = $1',
+  // Non-locking lookup to obtain order_id, restaurant pickup coords, and ownership before acquiring fixed lock order
+  const lookup = await query<{
+    order_id: string;
+    rider_id: string;
+    rest_lat: number;
+    rest_lng: number;
+  }>(
+    `SELECT off.order_id, off.rider_id, r.lat AS rest_lat, r.lng AS rest_lng
+     FROM offers off
+     JOIN orders o ON o.id = off.order_id
+     JOIN restaurants r ON r.id = o.restaurant_id
+     WHERE off.id = $1`,
     [offerId],
   );
   const offerMeta = lookup.rows[0];
@@ -263,6 +272,7 @@ export async function acceptOffer(
       order_id: outcome.result.order_id,
       status: outcome.orderStatus,
       dropoff: outcome.dropoff,
+      pickup: { lat: offerMeta.rest_lat, lng: offerMeta.rest_lng },
     });
     const riderLoc = await getRiderLastLocation(riderId);
     const event: OrderTrackEvent = {
