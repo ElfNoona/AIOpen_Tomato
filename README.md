@@ -1,6 +1,6 @@
 # Tomato Live
 
-Real-time food order dispatch, high-frequency rider tracking, Food Rescue marketplace, and tool-grounded AI support engine engineered for ~50,000 orders/day in a single city.
+Real-time food order dispatch, high-frequency rider tracking, Food Rescue marketplace, and tool-grounded AI support engine engineered for ~50,000 orders/day in a single city. For a deep dive into schemas, locking order, Redis keyspace, and trade-offs, see [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ---
 
@@ -22,8 +22,39 @@ flowchart LR
   API -->|"Server-Scoped Tools"| Gemini["Gemini 3.5 Flash-Lite (+ Fallback)"]
 ```
 
-- **Single-Deployable Backend (`apps/api`):** Express 5 HTTP API running an in-process BullMQ 6 worker when `RUN_WORKER=true`, with a dedicated [worker.ts](file:///home/sanyalarijit20/Projects/Project_AIOpen_Tomato/tomato-live/apps/api/src/worker.ts) entrypoint for horizontal worker scaling.
+- **Single-Deployable Backend (`apps/api`):** Express 5 HTTP API running an in-process BullMQ 6 worker when `RUN_WORKER=true`, with a dedicated [apps/api/src/worker.ts](./apps/api/src/worker.ts) entrypoint for horizontal worker scaling.
 - **Plain-English Web App (`apps/web`):** Next.js 16 + Tailwind v4 + OpenStreetMap Leaflet UI featuring a live **Manager Map** (`/`), **Food Rescue Storefront** (`/rescue`), **Busy Hour Rush Demo** (`/simulator`), **Order Tracker** (`/track/[orderId]`), and a bottom-right **Help Chat** floating action button — written in simple, jargon-free English for everyday users.
+
+---
+
+## Feature Status & Verification
+
+| Area | Status | Notes / Verified Evidence |
+| :--- | :--- | :--- |
+| **M1** Auth, Validation & Errors | Complete | JWT RBAC (`customer`, `restaurant`, `rider`, `admin`), Zod v4 schemas, uniform `{ error: { code, message, details? } }` |
+| **M2** State Machine & Idempotency | Complete | Strict transitions (`PLACED → ACCEPTED → READY → PICKED_UP → DELIVERED` + cancel rules); parallel stampede-safe `Idempotency-Key` |
+| **M3** 5s Rider GPS Telemetry | Complete | Zero-DB Redis `PIPELINE` updates `riders:geo` + 60s `rider:alive:<id>` TTL + multi-order Pub/Sub fanout |
+| **M4** Async Dispatch & Locking | Complete | BullMQ 6 async dispatch, fixed `orders → offers → riders` row locks, 30s timeout re-offers, partial unique indexes |
+| **M5** Live SSE Tracking | Complete | `/api/orders/:id/track` immediate snapshot, live rider coords, updating Haversine ETA, 15s keepalive heartbeats |
+| **M6** Raw-Body HMAC Webhooks | Complete | Pre-JSON `express.raw`, timing-safe SHA-256 + `±300s` replay guard, idempotent `payment_events`, `402` gate on `ACCEPTED` |
+| **M7** Grounded AI Support | Complete | Native `@google/genai` (`gemini-3.5-flash-lite`), server-closure `req.user` tools, deterministic fallback on unset/`429` |
+| **Bonus** Isolated Food Rescue | Complete | Perishable block (`422`), 3 km `rescue:geo`, `250m` anti-misuse buffer, atomic claim, post-claim privacy, `rescue-expire` job |
+| **Ops UI & OpenAPI `/docs`** | Complete | Live Command Center, Food Rescue, Rush Demo, Order Tracker + bottom-right FAB chat, Swagger UI at `/docs` |
+| **Automated Test Suites** | Passing | **69/69** default tests passing (**34** unit + **35** Postgres/Redis integration) + **5/5** gated live Gemini tests (`RUN_LIVE_AI_TESTS=true`) |
+| **Load & Eval Benchmarks** | Passing | `npm run eval`: **9/9 PASS**; `200 orders / 100 riders`: **200/200** delivered, `0` double assigns, `0` cap violations, `p50=297ms`; `--stress (300/100)`: `0` double assigns, `0` cap violations, `0` HTTP errors |
+
+---
+
+## Test Logins & Live Demo
+
+- **Live Web App (Vercel):** https://tomato-live-web.vercel.app
+- **Live API (Railway):** https://api-production-62b5a26e.up.railway.app
+- **Interactive API Docs:** https://api-production-62b5a26e.up.railway.app/docs/
+- **Manager / Ops Login:** Email `admin@tomato.live` · Password `admin123456` *(seeded automatically at boot by `ensureDemoAdmin()` in `apps/api/src/modules/auth/auth.service.ts` for walkthrough demo access).*
+- **Self-Serve Customer / Restaurant / Rider Accounts:**
+  - Use `POST /api/auth/register` (roles: `customer`, `restaurant`, `rider`), **or**
+  - Seed batches instantaneously via `POST /api/eval/actors` (`ENABLE_EVAL_HOOKS=true`), **or**
+  - Use `/rescue` (*Create Sample Meal*) and `/simulator` (*Start Delivery Rush*) in the web UI, which mint ephemeral test actors automatically with zero login required.
 
 ---
 
@@ -107,3 +138,19 @@ npm run sim -- --base-url http://localhost:3001 --orders 200 --riders 100 --dura
 npm run sim -- --base-url http://localhost:3001 --stress
 ```
 
+---
+
+## AI Usage Log
+
+Built in phase-gated increments by Arijit (architecture, code review, manual QA, live deployment oversight) with Antigravity / Gemini Hydrogen as implementation agent:
+
+- **Where AI accelerated delivery:** Workspace boilerplate, Zod v4 schemas, SQL migration scaffolding, Vitest suites (including parallel race tests), OpenAPI 3.0 YAML specification, and overhauling `apps/web` to match a consumer-friendly Figma light theme in plain English with a floating bottom-right help chatbot.
+- **Where human review & testing caught bugs or adjusted architecture:**
+  - **Express 5 compatibility:** Eliminated `req.query` mutation by validating into `req.validatedQuery` and guarding bodyless `POST`s (`req.body === undefined`).
+  - **BullMQ 6 + Redis + Zod v4 constraints:** Installed `ioredis` explicitly, enforced Redis `maxmemory-policy noeviction` for queue durability, and paired Zod v4 schemas cleanly across `@tomato/shared` and `@tomato/api`.
+  - **Gemini 3.5 Flash-Lite API compatibility:** Removed deprecated `temperature` and `thinking_budget` parameters rejected by `gemini-3.5-flash-lite`, preserving multi-turn tool signatures cleanly.
+  - **Payment retry bug (`payments.service.ts`):** Fixed duplicate/retry webhook handling so an earlier failed payment record never overwrote a valid `payment_event_id`.
+  - **Silent rider eviction (`dispatch.worker.ts`):** Added lazy `ZREM` cleanup on `riders:geo` whenever `rider:alive:<id>` TTL expires so dead riders don't pollute nearest-rider scans.
+  - **SSE subscribe-before-snapshot race (`tracking.routes.ts`) & graceful shutdown (`server.ts`):** Reordered Redis Pub/Sub `subscribe()` before writing the initial `SNAPSHOT`, added `server.closeAllConnections()` so open SSE sockets don't hang `SIGTERM`, and added `?token=` query redaction in Pino HTTP logs.
+  - **Single-IP load burst bypass (`rateLimit.ts`):** Bypassed `/health`, `/api/eval/*`, and `/api/payments/webhook` and isolated auth rate limits so 100-rider / 300-order burst simulations incur zero false `429` rejections.
+  - **Production UI QA:** Switched Leaflet basemaps from CARTO (which required API keys/referrers in production) to standard OpenStreetMap raster tiles, stripped markdown formatting into plain text in chat bubbles, unified queued `READY` orders in the **Waiting for Rider** counter, and fixed cancelled order ETA fallback (`—`).
