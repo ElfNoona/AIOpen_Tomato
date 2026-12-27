@@ -9,6 +9,7 @@ import { pool } from '../src/config/db';
 import { env } from '../src/config/env';
 import { redis } from '../src/config/redis';
 import { ensureDemoAdmin } from '../src/modules/auth/auth.service';
+import { signJwt } from '../src/utils/crypto';
 import {
   CleanupTracker,
   ensureTestInfraReady,
@@ -199,6 +200,44 @@ describe('Auth & Eval Hooks integration', () => {
     );
     expect(res.rowCount).toBe(1);
     expect(res.rows[0]?.role).toBe('admin');
+  });
+
+  it('GET /api/ops/snapshot enforces admin RBAC (401/403) and returns valid invariants & lists', async () => {
+    expect((await request(testApp).get('/api/ops/snapshot')).status).toBe(401);
+
+    const actors = await request(testApp).post('/api/eval/actors').send({
+      riders: 1,
+      restaurants: 1,
+      customers: 1,
+      near: { lat: 12.9716, lng: 77.5946 },
+    });
+    tracker.trackActors(actors.body);
+
+    const nonAdmin = await request(testApp)
+      .get('/api/ops/snapshot')
+      .set('Authorization', `Bearer ${actors.body.customers[0].token}`);
+    expect(nonAdmin.status).toBe(403);
+
+    const adminToken = signJwt({
+      sub: '00000000-0000-4000-8000-000000000001',
+      role: 'admin',
+      email: 'admin@tomato.live',
+      name: 'Ops Admin',
+    });
+    const okRes = await request(testApp)
+      .get('/api/ops/snapshot')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(okRes.status).toBe(200);
+    expect(okRes.body.invariants).toEqual({
+      double_assignments: 0,
+      multi_pending_orders: 0,
+      capacity_violations: 0,
+    });
+    expect(okRes.body.counts.online_riders).toBeGreaterThanOrEqual(1);
+    expect(Array.isArray(okRes.body.riders)).toBe(true);
+    expect(Array.isArray(okRes.body.orders)).toBe(true);
+    expect(Array.isArray(okRes.body.pending_offers)).toBe(true);
+    expect(Array.isArray(okRes.body.rescues)).toBe(true);
   });
 });
 

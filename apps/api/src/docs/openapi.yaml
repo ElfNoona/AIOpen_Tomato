@@ -17,7 +17,8 @@ tags:
   - name: Riders & Dispatch
   - name: Tracking (SSE)
   - name: AI Support
-  - name: Food Rescue (Phase 7)
+  - name: Food Rescue
+  - name: Ops Command Center
 components:
   securitySchemes:
     BearerAuth:
@@ -421,21 +422,33 @@ paths:
           description: Grounded support answer with delay classification and tool trace
   /api/orders/{id}/rescue:
     post:
-      tags: [Food Rescue (Phase 7)]
-      summary: List an eligible PICKED_UP non-perishable order on Food Rescue (Phase 7)
+      tags: [Food Rescue]
+      summary: List an eligible PICKED_UP non-perishable order on Food Rescue
       security: [{ BearerAuth: [] }]
       parameters:
         - in: path
           name: id
           required: true
           schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
       responses:
         '201':
           description: Food Rescue listing created
+        '409':
+          description: Order not PICKED_UP or rescue listing already exists
+        '422':
+          description: Perishable item or restaurant opted out (ITEM_NOT_RESCUABLE)
   /api/rescue/nearby:
     get:
-      tags: [Food Rescue (Phase 7)]
-      summary: Discover nearby active Food Rescue listings within 3 km (Phase 7)
+      tags: [Food Rescue]
+      summary: Discover nearby active Food Rescue listings within 3 km (250m anti-misuse buffer enforced)
       security: [{ BearerAuth: [] }]
       parameters:
         - in: query
@@ -449,13 +462,16 @@ paths:
         - in: query
           name: dietary
           schema: { type: string, enum: [VEG, NON_VEG] }
+        - in: query
+          name: radius_km
+          schema: { type: number, minimum: 0.1, maximum: 25 }
       responses:
         '200':
-          description: Nearby rescue listings
+          description: Nearby rescue listings with live decaying prices
   /api/rescue/{id}/claim:
     post:
-      tags: [Food Rescue (Phase 7)]
-      summary: Atomically claim a Food Rescue parcel and reroute the moving rider (Phase 7)
+      tags: [Food Rescue]
+      summary: Atomically claim a Food Rescue parcel and reroute the moving rider
       security: [{ BearerAuth: [] }]
       parameters:
         - in: path
@@ -473,12 +489,43 @@ paths:
                 dropoff: { $ref: '#/components/schemas/Coordinates' }
       responses:
         '200':
-          description: Rescue parcel claimed
+          description: Rescue parcel claimed atomically with payout split and updated dropoff
+        '403':
+          description: Original customer self-claim blocked (RESCUE_SELF_CLAIM_BLOCKED)
+        '409':
+          description: Listing already claimed or expired (RESCUE_NOT_AVAILABLE)
+        '422':
+          description: Claim dropoff within 250m exclusion buffer (RESCUE_PROXIMITY_BLOCKED)
   /api/rescue/stream:
     get:
-      tags: [Food Rescue (Phase 7)]
-      summary: Subscribe to live Food Rescue listings SSE stream (Phase 7)
+      tags: [Food Rescue]
+      summary: Subscribe to live Food Rescue listings SSE stream
+      parameters:
+        - in: query
+          name: lat
+          schema: { type: number }
+        - in: query
+          name: lng
+          schema: { type: number }
+        - in: query
+          name: dietary
+          schema: { type: string, enum: [VEG, NON_VEG] }
+        - in: query
+          name: token
+          schema: { type: string }
       responses:
         '200':
-          description: text/event-stream Food Rescue feed
+          description: text/event-stream Food Rescue feed (SNAPSHOT + RESCUE_LISTED/CLAIMED/EXPIRED)
+  /api/ops/snapshot:
+    get:
+      tags: [Ops Command Center]
+      summary: Read-only admin snapshot of dispatch invariants, riders, orders, pending offers, and Food Rescue listings
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200':
+          description: Ops command center snapshot
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Non-admin forbidden
 
