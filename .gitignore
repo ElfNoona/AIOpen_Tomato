@@ -15,6 +15,10 @@ out/
 .env.local
 .env.*.local
 
+# Deployment state
+.railway/
+.vercel/
+
 # Logs & OS
 *.log
 npm-debug.log*
@@ -31,3 +35,5 @@ coverage/
 !.vscode/extensions.json
 .idea/
 
+.vercel
+.env*

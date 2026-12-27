@@ -47,7 +47,9 @@ export function createApp(): Express {
   const corsOrigins =
     env.CORS_ORIGIN === '*'
       ? true
-      : env.CORS_ORIGIN.split(',').map((origin) => origin.trim());
+      : env.CORS_ORIGIN.split(',')
+          .map((origin) => origin.trim().replace(/\/+$/, ''))
+          .filter(Boolean);
   app.use(
     cors({
       origin: corsOrigins,
