@@ -17,6 +17,7 @@ import { redis } from '../../config/redis';
 import type { AuthenticatedUser } from '../../middleware/auth';
 import { hashRequestPayload } from '../../utils/crypto';
 import { logger } from '../../utils/logger';
+import { cacheOrderMeta, orderMetaCacheKey } from '../riders/location.service';
 import {
   assertActorCanTransition,
   assertLegalOrderTransition,
@@ -461,8 +462,14 @@ export async function updateOrderStatus(
   try {
     if (clearedRiderId) {
       await redis.srem(riderOrdersKey(clearedRiderId), updated.id);
+      await redis.del(orderMetaCacheKey(updated.id));
     } else if (activeRiderIdForSet) {
       await redis.sadd(riderOrdersKey(activeRiderIdForSet), updated.id);
+      await cacheOrderMeta({
+        order_id: updated.id,
+        status: updated.status,
+        dropoff: updated.dropoff,
+      });
     }
 
     const trackEvent: OrderTrackEvent = {

@@ -36,6 +36,7 @@ const EnvSchema = z.object({
   WEBHOOK_SECRET: z.string().min(1).default('whsec_aiopen_r2_test'),
   ENABLE_EVAL_HOOKS: booleanString(false),
   RUN_WORKER: booleanString(true),
+  OFFER_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
   GEMINI_API_KEY: z.string().optional().default(''),
   GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
 });
