@@ -15,11 +15,18 @@ import {
   enqueueOrderDispatch,
   type DispatchOrderJobData,
   type OfferTimeoutJobData,
+  type RescueExpireJobData,
 } from './dispatch.queue';
+import { processRescueExpire } from '../rescue/rescue.service';
 
-const MAX_NO_RIDER_RETRIES = 60;
-const NO_RIDER_RETRY_DELAY_MS = 1500;
+const MAX_NO_RIDER_RETRIES = 120;
+const NO_RIDER_BASE_DELAY_MS = 1500;
+const NO_RIDER_BACKOFF_DELAY_MS = 2500;
 const GEO_SEARCH_RADIUS_KM = 25;
+
+function noRiderRetryDelayMs(attempt: number): number {
+  return attempt <= 20 ? NO_RIDER_BASE_DELAY_MS : NO_RIDER_BACKOFF_DELAY_MS;
+}
 
 let dispatchWorkerInstance: Worker | null = null;
 
@@ -72,7 +79,7 @@ export async function processDispatchOrder(
 
   if (!geoRaw || geoRaw.length === 0) {
     if (attempt < MAX_NO_RIDER_RETRIES) {
-      await enqueueOrderDispatch(orderId, attempt + 1, NO_RIDER_RETRY_DELAY_MS);
+      await enqueueOrderDispatch(orderId, attempt + 1, noRiderRetryDelayMs(attempt));
     }
     return { action: 'NO_AVAILABLE_RIDER' };
   }
@@ -96,7 +103,7 @@ export async function processDispatchOrder(
 
   if (onlineRiderIds.length === 0) {
     if (attempt < MAX_NO_RIDER_RETRIES) {
-      await enqueueOrderDispatch(orderId, attempt + 1, NO_RIDER_RETRY_DELAY_MS);
+      await enqueueOrderDispatch(orderId, attempt + 1, noRiderRetryDelayMs(attempt));
     }
     return { action: 'NO_AVAILABLE_RIDER' };
   }
@@ -263,7 +270,7 @@ export async function processDispatchOrder(
       attempt,
     });
   } else if (txResult.action === 'NO_AVAILABLE_RIDER' && attempt < MAX_NO_RIDER_RETRIES) {
-    await enqueueOrderDispatch(orderId, attempt + 1, NO_RIDER_RETRY_DELAY_MS);
+    await enqueueOrderDispatch(orderId, attempt + 1, noRiderRetryDelayMs(attempt));
   }
 
   return txResult;
@@ -330,6 +337,9 @@ export function startDispatchWorker(): Worker {
       }
       if (job.name === DISPATCH_JOB_NAMES.OFFER_TIMEOUT) {
         return processOfferTimeout(job.data as OfferTimeoutJobData);
+      }
+      if (job.name === DISPATCH_JOB_NAMES.RESCUE_EXPIRE) {
+        return processRescueExpire(job.data as RescueExpireJobData);
       }
       throw new UnrecoverableError(`Unknown dispatch job name: ${job.name}`);
     },

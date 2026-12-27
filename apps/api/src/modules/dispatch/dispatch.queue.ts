@@ -7,6 +7,7 @@ export const DISPATCH_QUEUE_NAME = 'tomato-dispatch';
 export const DISPATCH_JOB_NAMES = {
   DISPATCH_ORDER: 'dispatch-order',
   OFFER_TIMEOUT: 'offer-timeout',
+  RESCUE_EXPIRE: 'rescue-expire',
 } as const;
 
 export interface DispatchOrderJobData {
@@ -18,6 +19,11 @@ export interface OfferTimeoutJobData {
   offerId: string;
   orderId: string;
   attempt: number;
+}
+
+export interface RescueExpireJobData {
+  listingId: string;
+  orderId: string;
 }
 
 let dispatchQueueInstance: Queue | null = null;
@@ -70,6 +76,17 @@ export async function enqueueOfferTimeout(
   const queue = getDispatchQueue();
   await queue.add(DISPATCH_JOB_NAMES.OFFER_TIMEOUT, data, {
     jobId: `offer-timeout-${data.offerId}`,
+    delay: delayMs,
+  });
+}
+
+export async function enqueueRescueExpire(
+  data: RescueExpireJobData,
+  delayMs: number = env.RESCUE_TTL_MS,
+): Promise<void> {
+  const queue = getDispatchQueue();
+  await queue.add(DISPATCH_JOB_NAMES.RESCUE_EXPIRE, data, {
+    jobId: `rescue-expire-${data.listingId}`,
     delay: delayMs,
   });
 }

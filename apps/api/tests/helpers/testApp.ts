@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import request from 'supertest';
-import { riderAliveKey, riderOrdersKey, RIDER_GEO_KEY } from '@tomato/shared';
+import { RESCUE_GEO_KEY, RIDER_GEO_KEY, riderAliveKey, riderOrdersKey } from '@tomato/shared';
 import { createApp } from '../../src/app';
 import { closeDb, pool } from '../../src/config/db';
 import { env } from '../../src/config/env';
@@ -44,6 +44,13 @@ export class CleanupTracker {
       await pool.query('DELETE FROM payment_events WHERE event_id = ANY($1::text[])', [eventList]);
     }
     if (orderList.length > 0) {
+      const rescueRes = await pool.query<{ id: string }>(
+        'SELECT id FROM rescue_listings WHERE order_id = ANY($1::uuid[])',
+        [orderList],
+      );
+      if (rescueRes.rowCount && rescueRes.rowCount > 0) {
+        await redis.zrem(RESCUE_GEO_KEY, ...rescueRes.rows.map((r) => r.id));
+      }
       await pool.query('DELETE FROM orders WHERE id = ANY($1::uuid[])', [orderList]);
     }
     if (userList.length > 0) {

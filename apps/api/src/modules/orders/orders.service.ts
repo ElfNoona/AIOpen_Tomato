@@ -278,14 +278,16 @@ export async function getOrderById(orderId: string, user: AuthenticatedUser): Pr
 
   // If Food Rescue claimed this parcel, the original customer sees a redacted summary (no new dropoff/route)
   if (isOriginalCustomer && order.rescue_claimed_by && order.rescue_claimed_by !== user.id) {
+    const totalNum = Number(order.total);
     return {
       id: order.id,
       customer_id: order.customer_id,
       restaurant_id: order.restaurant_id,
       status: order.status,
-      total: Number(order.total),
+      total: totalNum,
       payment_status: order.payment_status,
       rescue_outcome: order.rescue_outcome ?? 'CLAIMED',
+      estimated_refund: Math.round(totalNum * 0.5 * 100) / 100,
       redacted: true,
       message: 'This parcel was claimed via Food Rescue. Dropoff details are restricted to the claiming customer.',
       created_at: order.created_at,
