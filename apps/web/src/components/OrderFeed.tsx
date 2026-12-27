@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, Clock, ShoppingBag, Sparkles } from 'lucide-react';
 import type { OpsOrder, OpsPendingOffer } from '@/lib/api';
@@ -8,6 +8,8 @@ import type { OpsOrder, OpsPendingOffer } from '@/lib/api';
 interface OrderFeedProps {
   orders: OpsOrder[];
   pendingOffers: OpsPendingOffer[];
+  waitingCount?: number;
+  onlineRiders?: number;
   selectedOrderId: string | null;
   onSelectOrder: (orderId: string) => void;
 }
@@ -24,6 +26,8 @@ const STATUS_DISPLAY: Record<string, { label: string; style: string }> = {
 export function OrderFeed({
   orders,
   pendingOffers,
+  waitingCount,
+  onlineRiders = 0,
   selectedOrderId,
   onSelectOrder,
 }: OrderFeedProps) {
@@ -34,6 +38,15 @@ export function OrderFeed({
     const id = setInterval(() => setNowMs(Date.now()), 250);
     return () => clearInterval(id);
   }, []);
+
+  const queuedReadyOrders = useMemo(() => {
+    const offeredOrderIds = new Set(pendingOffers.map((p) => p.order_id));
+    return orders.filter(
+      (o) => o.status === 'READY' && !o.assigned_rider_id && !offeredOrderIds.has(o.id),
+    );
+  }, [orders, pendingOffers]);
+
+  const totalWaitingDisplay = waitingCount ?? pendingOffers.length + queuedReadyOrders.length;
 
   return (
     <div className="flex h-[450px] flex-col overflow-hidden rounded-[12px] border border-[#BCBCBC] bg-[#FBFBFB] shadow-[5px_5px_14px_0px_rgba(0,0,0,0.08)]">
@@ -71,7 +84,7 @@ export function OrderFeed({
           }`}
         >
           <Clock className="h-3.5 w-3.5" />
-          Finding Rider ({pendingOffers.length})
+          Finding Rider ({totalWaitingDisplay})
         </button>
       </div>
 
@@ -150,41 +163,75 @@ export function OrderFeed({
               );
             })
           )
-        ) : pendingOffers.length === 0 ? (
+        ) : pendingOffers.length === 0 && queuedReadyOrders.length === 0 ? (
           <div className="flex h-full items-center justify-center text-center text-xs text-neutral-500">
             No orders are waiting for a rider right now.
           </div>
         ) : (
-          pendingOffers.map((offer) => {
-            const remainingMs = Math.max(0, new Date(offer.expires_at).getTime() - nowMs);
-            const remainingSec = (remainingMs / 1000).toFixed(1);
-            const pct = Math.min(100, Math.max(0, (remainingMs / 30_000) * 100));
-            return (
+          <>
+            {pendingOffers.map((offer) => {
+              const remainingMs = Math.max(0, new Date(offer.expires_at).getTime() - nowMs);
+              const remainingSec = (remainingMs / 1000).toFixed(1);
+              const pct = Math.min(100, Math.max(0, (remainingMs / 30_000) * 100));
+              return (
+                <div
+                  key={offer.id}
+                  className="rounded-[12px] border border-[#FC8A06]/30 bg-white p-3 shadow-xs"
+                >
+                  <div className="flex items-center justify-between font-mono text-xs">
+                    <span className="font-semibold text-[#03081F]">
+                      Order #{offer.order_id.slice(0, 8)} → Rider #{offer.rider_id.slice(0, 6)}
+                    </span>
+                    <span className="rounded-full bg-[#FC8A06] px-2 py-0.5 text-[10px] font-bold text-white">
+                      {remainingSec}s left
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-[11px] text-neutral-500">
+                    <span>Try #{offer.attempt}</span>
+                    <span>Waiting for rider to accept</span>
+                  </div>
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-neutral-200">
+                    <div
+                      className="h-full bg-[#FC8A06] transition-all duration-200"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+
+            {queuedReadyOrders.map((order) => (
               <div
-                key={offer.id}
-                className="rounded-[12px] border border-black/10 bg-white p-3 shadow-xs"
+                key={order.id}
+                onClick={() => onSelectOrder(order.id)}
+                className="cursor-pointer rounded-[12px] border border-black/10 bg-white p-3 transition hover:border-[#FC8A06]"
               >
-                <div className="flex items-center justify-between font-mono text-xs">
-                  <span className="font-semibold text-[#03081F]">
-                    Order #{offer.order_id.slice(0, 8)} → Rider #{offer.rider_id.slice(0, 6)}
-                  </span>
-                  <span className="rounded-full bg-[#FC8A06] px-2 py-0.5 text-[10px] font-bold text-white">
-                    {remainingSec}s left
-                  </span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-[#03081F]">
+                      Order #{order.id.slice(0, 8)}
+                    </span>
+                    <span className="rounded-[120px] bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold text-neutral-700">
+                      In Queue
+                    </span>
+                  </div>
+                  <Link
+                    href={`/track/${order.id}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex items-center gap-0.5 rounded-[120px] bg-[#03081F] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#FC8A06]"
+                  >
+                    Follow
+                    <ArrowUpRight className="h-3 w-3" />
+                  </Link>
                 </div>
-                <div className="mt-1 flex items-center justify-between text-[11px] text-neutral-500">
-                  <span>Try #{offer.attempt}</span>
-                  <span>Waiting for rider to accept</span>
-                </div>
-                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-neutral-200">
-                  <div
-                    className="h-full bg-[#FC8A06] transition-all duration-200"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
+                <p className="mt-1 text-[11px] text-neutral-600">
+                  {onlineRiders === 0
+                    ? 'No riders online — waiting for a rider to come online'
+                    : 'All nearby riders are full — waiting for the next free rider'}
+                </p>
               </div>
-            );
-          })
+            ))}
+          </>
         )}
       </div>
     </div>

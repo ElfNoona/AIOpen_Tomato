@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Bot, CheckCircle2, Send } from 'lucide-react';
 import { apiFetch, type SupportAskResult } from '@/lib/api';
+import { markdownToPlainText } from '@/lib/markdownToPlainText';
 
 interface SupportDrawerProps {
   orderId: string;
@@ -120,7 +121,7 @@ export function SupportDrawer({ orderId, token }: SupportDrawerProps) {
           </div>
 
           <p className="whitespace-pre-wrap text-xs leading-relaxed text-[#03081F]">
-            {result.answer}
+            {markdownToPlainText(result.answer)}
           </p>
 
           <div className="flex items-center gap-1 text-[10px] font-medium text-[#028643]">

@@ -20,6 +20,7 @@ import {
   type AdminSession,
   type SupportAskResult,
 } from '@/lib/api';
+import { markdownToPlainText } from '@/lib/markdownToPlainText';
 
 interface ChatMessage {
   id: string;
@@ -289,7 +290,9 @@ export function SupportChatWidget() {
                       </div>
                     )}
 
-                    <p className="whitespace-pre-wrap">{m.text}</p>
+                    <p className="whitespace-pre-wrap">
+                      {m.sender === 'assistant' ? markdownToPlainText(m.text) : m.text}
+                    </p>
 
                     {m.meta && (
                       <div className="mt-2 flex items-center gap-1 border-t border-black/5 pt-1.5 text-[10px] font-medium text-[#028643]">

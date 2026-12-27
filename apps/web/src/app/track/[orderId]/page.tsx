@@ -1,9 +1,13 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
+  AlertTriangle,
+  ArrowUpRight,
+  Ban,
   CheckCircle2,
   Clock,
   Lock,
@@ -70,6 +74,12 @@ export default function TrackOrderPage() {
   const [order, setOrder] = useState<OrderDetailResponse | null>(null);
   const [liveState, setLiveState] = useState<OrderTrackEvent | null>(null);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionBanner, setActionBanner] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+    showRescueLink?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const stored = getOrderToken(orderId);
@@ -79,28 +89,24 @@ export default function TrackOrderPage() {
     }
   }, [orderId]);
 
-  useEffect(() => {
+  const loadOrder = useCallback(async () => {
     if (!token) return;
-    let active = true;
-    apiFetch<OrderDetailResponse>(`/api/orders/${orderId}`, { token })
-      .then((res) => {
-        if (active) {
-          setOrder(res);
-          setError(null);
-        }
-      })
-      .catch((err) => {
-        if (!active) return;
-        if (err instanceof ApiClientError) {
-          setError({ status: err.status, message: err.message });
-        } else {
-          setError({ status: 500, message: 'Could not load this order right now' });
-        }
-      });
-    return () => {
-      active = false;
-    };
+    try {
+      const res = await apiFetch<OrderDetailResponse>(`/api/orders/${orderId}`, { token });
+      setOrder(res);
+      setError(null);
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setError({ status: err.status, message: err.message });
+      } else {
+        setError({ status: 500, message: 'Could not load this order right now' });
+      }
+    }
   }, [orderId, token]);
+
+  useEffect(() => {
+    void loadOrder();
+  }, [loadOrder]);
 
   const sseUrl = useMemo(() => {
     if (!token || order?.redacted) return null;
@@ -116,6 +122,65 @@ export default function TrackOrderPage() {
   const currentStatus = liveState?.status ?? order?.status ?? 'PLACED';
   const currentDropoff = liveState?.dropoff ?? order?.dropoff ?? null;
   const riderLoc = liveState?.rider_location ?? null;
+  const rescueStatus = liveState?.rescue?.status ?? order?.rescue_outcome ?? null;
+
+  const canCancelPrePickup =
+    currentStatus === 'PLACED' || currentStatus === 'ACCEPTED' || currentStatus === 'READY';
+  const canSendToRescue =
+    currentStatus === 'PICKED_UP' && !rescueStatus;
+
+  async function handlePrePickupCancel() {
+    if (!token || actionBusy) return;
+    setActionBusy(true);
+    setActionBanner(null);
+    try {
+      await apiFetch(`/api/orders/${orderId}/status`, {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          status: 'CANCELLED',
+          reason: 'Cancelled from order screen',
+        }),
+      });
+      await loadOrder();
+      setActionBanner({
+        type: 'ok',
+        text: 'Order cancelled. Because the rider had not picked up the meal yet, it stays with the kitchen rather than entering Food Rescue.',
+      });
+    } catch (err) {
+      setActionBanner({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not cancel this order',
+      });
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleCancelToRescue() {
+    if (!token || actionBusy) return;
+    setActionBusy(true);
+    setActionBanner(null);
+    try {
+      await apiFetch(`/api/orders/${orderId}/rescue`, {
+        method: 'POST',
+        token,
+      });
+      await loadOrder();
+      setActionBanner({
+        type: 'ok',
+        text: 'Order cancelled mid-delivery and listed in the Food Rescue pool! Neighbors within 3 km can now claim it at a discount.',
+        showRescueLink: true,
+      });
+    } catch (err) {
+      setActionBanner({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not send this order to Food Rescue',
+      });
+    } finally {
+      setActionBusy(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -129,7 +194,16 @@ export default function TrackOrderPage() {
             <span className="rounded-[120px] bg-[#FC8A06] px-3 py-1 text-xs font-bold text-white">
               {STATUS_NAMES[currentStatus] ?? currentStatus}
             </span>
-            {(liveState?.rescue?.status === 'CLAIMED' || order?.rescue_outcome === 'CLAIMED') && (
+            {rescueStatus === 'RESCUABLE' && (
+              <Link
+                href="/rescue"
+                className="inline-flex items-center gap-1 rounded-[120px] bg-[#028643] px-3 py-1 text-xs font-bold text-white hover:bg-[#026f37]"
+              >
+                <Sparkles className="h-3 w-3" />
+                In Food Rescue Pool
+              </Link>
+            )}
+            {rescueStatus === 'CLAIMED' && (
               <span className="inline-flex items-center gap-1 rounded-[120px] bg-[#028643] px-3 py-1 text-xs font-bold text-white">
                 <Sparkles className="h-3 w-3" />
                 Rescued Meal Rerouted
@@ -138,11 +212,11 @@ export default function TrackOrderPage() {
           </div>
           <p className="text-xs text-white/75">
             Watch your rider move on the map with live arrival updates.
-            {roleLabel ? '' : ''}
+            {roleLabel === 'admin' ? ' Signed in as Manager.' : ''}
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span className="inline-flex items-center gap-1.5 rounded-[120px] bg-white/10 px-3.5 py-2 text-xs font-semibold text-white">
             <Radio
               className={`h-3.5 w-3.5 ${
@@ -163,6 +237,34 @@ export default function TrackOrderPage() {
           </button>
         </div>
       </section>
+
+      {actionBanner && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-[12px] border px-4 py-3 text-xs font-medium ${
+            actionBanner.type === 'ok'
+              ? 'border-[#028643]/30 bg-[#028643]/10 text-[#028643]'
+              : 'border-rose-300 bg-rose-50 text-rose-700'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {actionBanner.type === 'ok' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+            )}
+            <span>{actionBanner.text}</span>
+          </div>
+          {actionBanner.showRescueLink && (
+            <Link
+              href="/rescue"
+              className="inline-flex items-center gap-1 rounded-[120px] bg-[#028643] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#026f37]"
+            >
+              Open Food Rescue
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
+          )}
+        </div>
+      )}
 
       {!token ? (
         <div className="rounded-[12px] border border-black/10 bg-white p-6 shadow-[4px_4px_12px_rgba(0,0,0,0.06)]">
@@ -253,9 +355,13 @@ export default function TrackOrderPage() {
                 Estimated Arrival
               </div>
               <div className="mt-1.5 font-mono text-2xl font-extrabold text-[#03081F]">
-                {liveState?.eta_minutes !== null && liveState?.eta_minutes !== undefined
-                  ? `${liveState.eta_minutes} min`
-                  : 'Calculating...'}
+                {currentStatus === 'CANCELLED'
+                  ? '—'
+                  : currentStatus === 'DELIVERED'
+                    ? 'Arrived'
+                    : liveState?.eta_minutes !== null && liveState?.eta_minutes !== undefined
+                      ? `${liveState.eta_minutes} min`
+                      : 'Calculating...'}
               </div>
             </div>
 
@@ -265,9 +371,11 @@ export default function TrackOrderPage() {
                 Distance Away
               </div>
               <div className="mt-1.5 font-mono text-2xl font-extrabold text-[#03081F]">
-                {liveState?.distance_meters !== null && liveState?.distance_meters !== undefined
-                  ? `${(liveState.distance_meters / 1000).toFixed(2)} km`
-                  : '—'}
+                {currentStatus === 'CANCELLED' || currentStatus === 'DELIVERED'
+                  ? '—'
+                  : liveState?.distance_meters !== null && liveState?.distance_meters !== undefined
+                    ? `${(liveState.distance_meters / 1000).toFixed(2)} km`
+                    : '—'}
               </div>
             </div>
 
@@ -331,12 +439,12 @@ export default function TrackOrderPage() {
               />
             </div>
 
-            {/* Order Summary Card */}
+            {/* Order Summary & Actions Card */}
             <div className="flex h-[400px] flex-col overflow-hidden rounded-[12px] border border-black/10 bg-white shadow-[5px_5px_14px_rgba(0,0,0,0.06)] lg:col-span-5">
               <div className="flex items-center justify-between bg-[#03081F] px-4 py-3.5 text-white">
                 <div className="flex items-center gap-2 text-xs font-bold">
                   <Receipt className="h-4 w-4 text-[#FC8A06]" />
-                  Order Summary &amp; Updates
+                  Order Summary &amp; Actions
                 </div>
                 <span className="text-[11px] text-white/75">
                   {order?.items?.length ?? 0} items
@@ -402,7 +510,49 @@ export default function TrackOrderPage() {
                 </div>
               </div>
 
-              <div className="border-t border-black/10 bg-[#FAFAFA] p-3.5">
+              <div className="space-y-2 border-t border-black/10 bg-[#FAFAFA] p-3.5">
+                {canCancelPrePickup && (
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => void handlePrePickupCancel()}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-[120px] bg-rose-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-rose-700 disabled:opacity-50"
+                  >
+                    <Ban className="h-4 w-4" />
+                    {actionBusy ? 'Cancelling Order...' : 'Cancel Order (Before Pickup)'}
+                  </button>
+                )}
+
+                {canSendToRescue && (
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => void handleCancelToRescue()}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-[120px] bg-[#FC8A06] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#e57c04] disabled:opacity-50"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    {actionBusy
+                      ? 'Sending to Food Rescue...'
+                      : 'Cancel & Send to Food Rescue Pool'}
+                  </button>
+                )}
+
+                {rescueStatus === 'RESCUABLE' && (
+                  <Link
+                    href="/rescue"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-[120px] bg-[#FC8A06] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#e57c04]"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    Listed in Food Rescue — View Deals →
+                  </Link>
+                )}
+
+                {currentStatus === 'DELIVERED' && (
+                  <div className="text-center text-[11px] font-medium text-neutral-500">
+                    This order has already been delivered and cannot be cancelled.
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={() =>

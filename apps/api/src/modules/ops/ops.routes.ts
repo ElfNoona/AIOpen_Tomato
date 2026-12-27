@@ -51,6 +51,7 @@ opsRouter.get(
         placed: string;
         accepted: string;
         ready: string;
+        waiting_for_rider: string;
         picked_up: string;
         delivered: string;
         cancelled: string;
@@ -60,6 +61,7 @@ opsRouter.get(
            COUNT(*) FILTER (WHERE status = 'PLACED')::text AS placed,
            COUNT(*) FILTER (WHERE status = 'ACCEPTED')::text AS accepted,
            COUNT(*) FILTER (WHERE status = 'READY')::text AS ready,
+           COUNT(*) FILTER (WHERE status = 'READY' AND assigned_rider_id IS NULL)::text AS waiting_for_rider,
            COUNT(*) FILTER (WHERE status = 'PICKED_UP')::text AS picked_up,
            COUNT(*) FILTER (WHERE status = 'DELIVERED')::text AS delivered,
            COUNT(*) FILTER (WHERE status = 'CANCELLED')::text AS cancelled
@@ -254,6 +256,7 @@ opsRouter.get(
         placed: Number(oc.placed),
         accepted: Number(oc.accepted),
         ready: Number(oc.ready),
+        waiting_for_rider: Number(oc.waiting_for_rider),
         picked_up: Number(oc.picked_up),
         delivered: Number(oc.delivered),
         cancelled: Number(oc.cancelled),

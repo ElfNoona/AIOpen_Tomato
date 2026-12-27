@@ -234,6 +234,7 @@ describe('Auth & Eval Hooks integration', () => {
       capacity_violations: 0,
     });
     expect(okRes.body.counts.online_riders).toBeGreaterThanOrEqual(1);
+    expect(typeof okRes.body.counts.waiting_for_rider).toBe('number');
     expect(Array.isArray(okRes.body.riders)).toBe(true);
     expect(Array.isArray(okRes.body.orders)).toBe(true);
     expect(Array.isArray(okRes.body.pending_offers)).toBe(true);

@@ -17,6 +17,9 @@ export function InvariantBar({ snapshot }: InvariantBarProps) {
       snapshot.counts.ready +
       snapshot.counts.picked_up
     : 0;
+  const waitingForRider = snapshot?.counts.waiting_for_rider ?? snapshot?.counts.ready ?? 0;
+  const pendingOffers = snapshot?.counts.pending_offers ?? 0;
+  const onlineRiders = snapshot?.counts.online_riders ?? 0;
 
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -74,7 +77,7 @@ export function InvariantBar({ snapshot }: InvariantBarProps) {
           <Bike className="h-4 w-4 text-[#03081F]" />
         </div>
         <div className="mt-1.5 font-mono text-2xl font-extrabold text-[#03081F]">
-          {snapshot?.counts.online_riders ?? 0}
+          {onlineRiders}
         </div>
       </div>
 
@@ -83,8 +86,17 @@ export function InvariantBar({ snapshot }: InvariantBarProps) {
           <span>Waiting for Rider</span>
           <Clock className="h-4 w-4 text-[#FC8A06]" />
         </div>
-        <div className="mt-1.5 font-mono text-2xl font-extrabold text-[#FC8A06]">
-          {snapshot?.counts.pending_offers ?? 0}
+        <div className="mt-1.5 flex items-baseline gap-2 font-mono">
+          <span className="text-2xl font-extrabold text-[#FC8A06]">{waitingForRider}</span>
+          <span className="text-[10px] font-medium text-neutral-500">
+            {pendingOffers > 0
+              ? `(${pendingOffers} offered)`
+              : waitingForRider > 0 && onlineRiders === 0
+                ? '(no riders)'
+                : waitingForRider > 0
+                  ? '(in queue)'
+                  : ''}
+          </span>
         </div>
       </div>
 

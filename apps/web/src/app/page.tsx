@@ -426,6 +426,8 @@ export default function OpsCenterPage() {
               <OrderFeed
                 orders={snapshot?.orders ?? []}
                 pendingOffers={snapshot?.pending_offers ?? []}
+                waitingCount={snapshot?.counts.waiting_for_rider ?? snapshot?.counts.ready}
+                onlineRiders={snapshot?.counts.online_riders ?? 0}
                 selectedOrderId={selectedOrderId}
                 onSelectOrder={(id) => setSelectedOrderId(id)}
               />

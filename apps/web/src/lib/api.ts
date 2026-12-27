@@ -255,6 +255,7 @@ export interface OpsSnapshot {
     placed: number;
     accepted: number;
     ready: number;
+    waiting_for_rider?: number;
     picked_up: number;
     delivered: number;
     cancelled: number;

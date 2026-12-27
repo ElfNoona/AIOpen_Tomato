@@ -282,8 +282,8 @@ export default function SimulatorPage() {
                     }
                     r.activeOrders.set(offer.order_id, {
                       status: 'READY',
-                      pickupAt: Date.now() + 1200,
-                      deliverAt: Date.now() + 2600,
+                      pickupAt: Date.now() + 1800,
+                      deliverAt: Date.now() + 5500,
                       restIdx: meta.restIdx,
                       custIdx: meta.custIdx,
                     });
@@ -345,7 +345,9 @@ export default function SimulatorPage() {
       }
 
       addLog('All sample orders placed! Waiting for riders to finish deliveries...');
-      const drainUntil = Date.now() + 38_000;
+      const totalSlots = Math.max(1, ridersCount * capacity);
+      const drainWindowMs = Math.max(45_000, Math.ceil((ordersCount / totalSlots) * 8500) + 15_000);
+      const drainUntil = Date.now() + drainWindowMs;
       while (loopActive && Date.now() < drainUntil) {
         if (localStats.delivered >= localStats.ready && localStats.ready >= ordersCount) break;
         await new Promise((res) => setTimeout(res, 500));
